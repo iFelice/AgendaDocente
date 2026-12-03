@@ -192,7 +192,7 @@ progetto Firebase `agenda-docente-3d33e` occorre:
    secret. Solo se in futuro si usasse un progetto separato per il sync andrebbero aggiunti
    endpoint dedicati (valutandolo esplicitamente).
 
-Indici Firestore: non necessari (solo letture puntuali per path sotto l'uid).
+La sincronizzazione account usa letture puntuali e non richiede indici. Il job runner delle notifiche (documentato in `docs/beta-deployment.md`) usa invece un indice collection-group su `jobs.state` e `jobs.nextAttemptAt`, incluso in `firestore.indexes.json`; distribuiscilo con `firebase deploy --only firestore:indexes` quando abiliti i push.
 
 ### Se Firestore NON è configurato o non è raggiungibile
 

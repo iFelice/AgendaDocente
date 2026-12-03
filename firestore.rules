@@ -57,6 +57,95 @@ service cloud.firestore {
         allow delete: if isOwner();
       }
 
+      // Device-scoped push endpoints and their minimal, privacy-safe schedule mirror.
+      // The client may only create pending jobs; delivery state is server-managed.
+      match /notificationDevices/{deviceId} {
+        function isNotificationOwner() {
+          return request.auth != null && request.auth.uid == uid;
+        }
+        function validPushSubscription() {
+          return request.resource.data.subscription is map
+            && request.resource.data.subscription.keys().hasAll(['endpoint', 'keys'])
+            && request.resource.data.subscription.keys().hasOnly(['endpoint', 'expirationTime', 'keys'])
+            && request.resource.data.subscription.endpoint is string
+            && request.resource.data.subscription.endpoint.size() <= 4096
+            && request.resource.data.subscription.endpoint.matches('^https://.*')
+            && request.resource.data.subscription.keys is map
+            && request.resource.data.subscription.keys().hasAll(['p256dh', 'auth'])
+            && request.resource.data.subscription.keys().hasOnly(['p256dh', 'auth'])
+            && request.resource.data.subscription.keys.p256dh is string
+            && request.resource.data.subscription.keys.p256dh.size() <= 256
+            && request.resource.data.subscription.keys.auth is string
+            && request.resource.data.subscription.keys.auth.size() <= 128
+            && (!('expirationTime' in request.resource.data.subscription)
+              || request.resource.data.subscription.expirationTime == null
+              || request.resource.data.subscription.expirationTime is number);
+        }
+        function validDevice() {
+          return request.resource.data.keys().hasAll(['enabled', 'subscription', 'timeZone', 'badgeEnabled', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(['enabled', 'subscription', 'timeZone', 'badgeEnabled', 'createdAt', 'updatedAt'])
+            && request.resource.data.enabled is bool
+            && request.resource.data.badgeEnabled is bool
+            && request.resource.data.timeZone is string
+            && request.resource.data.timeZone.size() <= 100
+            && request.resource.data.updatedAt is timestamp
+            && (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp)
+            && validPushSubscription();
+        }
+        allow read: if isNotificationOwner();
+        allow create, update: if isNotificationOwner() && deviceId.matches('^[a-f0-9]{32}$') && validDevice();
+        allow delete: if isNotificationOwner();
+
+        match /jobs/{jobId} {
+          function isNotificationOwner() {
+            return request.auth != null && request.auth.uid == uid;
+          }
+          function validPendingJob() {
+            return request.resource.data.keys().hasAll(['eventId', 'fireAt', 'nextAttemptAt', 'state', 'attempts', 'timeZone', 'createdAt'])
+              && request.resource.data.keys().hasOnly(['eventId', 'anchor', 'offsetMinutes', 'fireAt', 'nextAttemptAt', 'state', 'attempts', 'timeZone', 'createdAt', 'kind'])
+              && request.resource.data.eventId is string
+              && request.resource.data.eventId.size() <= 900
+              && request.resource.data.fireAt is timestamp
+              && request.resource.data.nextAttemptAt is timestamp
+              && request.resource.data.state == 'pending'
+              && request.resource.data.attempts == 0
+              && request.resource.data.timeZone is string
+              && request.resource.data.timeZone.size() <= 100
+              && request.resource.data.createdAt is timestamp
+              && (!('anchor' in request.resource.data) || request.resource.data.anchor in ['event', 'deadline'])
+              && (!('offsetMinutes' in request.resource.data)
+                || (request.resource.data.offsetMinutes is int && request.resource.data.offsetMinutes >= 0 && request.resource.data.offsetMinutes <= 43200))
+              && (!('kind' in request.resource.data) || request.resource.data.kind == 'test');
+          }
+          allow read: if isNotificationOwner();
+          allow create, update: if isNotificationOwner() && validPendingJob();
+          allow delete: if isNotificationOwner();
+        }
+
+        match /events/{eventId} {
+          function isNotificationOwner() {
+            return request.auth != null && request.auth.uid == uid;
+          }
+          function validMinimalEvent() {
+            return request.resource.data.keys().hasAll(['eventDate', 'deadlineDate', 'completed', 'sourceType', 'timeZone', 'jobSchedule'])
+              && request.resource.data.keys().hasOnly(['eventDate', 'deadlineDate', 'completed', 'sourceType', 'timeZone', 'jobSchedule'])
+              && request.resource.data.eventDate is string
+              && request.resource.data.eventDate.size() <= 10
+              && (request.resource.data.deadlineDate == null || (request.resource.data.deadlineDate is string && request.resource.data.deadlineDate.size() <= 10))
+              && request.resource.data.completed is bool
+              && request.resource.data.sourceType is string
+              && request.resource.data.sourceType.size() <= 40
+              && request.resource.data.timeZone is string
+              && request.resource.data.timeZone.size() <= 100
+              && request.resource.data.jobSchedule is map
+              && request.resource.data.jobSchedule.keys().size() <= 16;
+          }
+          allow read: if isNotificationOwner();
+          allow create, update: if isNotificationOwner() && validMinimalEvent();
+          allow delete: if isNotificationOwner();
+        }
+      }
+
       match /conflicts/{conflictId} {
         // conflict archives: written once, kept for manual recovery — immutable by design
         allow read: if isOwner();

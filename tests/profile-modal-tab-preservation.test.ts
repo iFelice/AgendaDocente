@@ -42,7 +42,7 @@ const calendarList: GoogleCalendarListEntry[] = [
   { id: 'cal-c@group.calendar.google.com', summary: 'Festività', accessRole: 'reader' },
 ];
 
-type Tab = 'profilo' | 'backup' | 'google';
+type Tab = 'profilo' | 'backup' | 'google' | 'notifiche';
 
 interface HarnessControls {
   setIsOpen: (open: boolean) => void;
@@ -230,7 +230,7 @@ test('la navigazione manuale fra i tab resta funzionante e stabile', async () =>
   const { renderer, controls } = await mountHarness({ startTab: 'profilo' });
   const tabs = renderer.root.findAll((node: any) =>
     node.type === 'button' && node.props.role === 'tab');
-  assert.equal(tabs.length, 3);
+  assert.equal(tabs.length, 4);
 
   await act(async () => { tabs[1].props.onClick(); });
   assert.match(activeTabOf(renderer), /Backup/);
@@ -238,6 +238,13 @@ test('la navigazione manuale fra i tab resta funzionante e stabile', async () =>
     controls.setProfile({ ...baseProfile, classes: ['1A', '2E', '3C'] });
   });
   assert.match(activeTabOf(renderer), /Backup/, 'Backup tab survives a profile refresh');
+
+  await act(async () => { tabs[3].props.onClick(); });
+  assert.match(activeTabOf(renderer), /Notifiche/);
+  await act(async () => {
+    controls.setProfile({ ...baseProfile, classes: ['1A', '2E', '3C', '4D'] });
+  });
+  assert.match(activeTabOf(renderer), /Notifiche/, 'Notifiche tab survives a profile refresh');
 
   await act(async () => { tabs[0].props.onClick(); });
   assert.match(activeTabOf(renderer), /Profilo & Classi/);

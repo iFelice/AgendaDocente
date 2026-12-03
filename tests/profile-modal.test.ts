@@ -271,7 +271,7 @@ function tablist(renderer: any) {
 
 function tabButtons(renderer: any) {
   const matches = renderer.root.findAll((el: any) => el.type === 'button' && el.props?.role === 'tab');
-  assert.equal(matches.length, 3, 'three tabs are rendered');
+  assert.equal(matches.length, 4, 'four tabs are rendered');
   return matches;
 }
 
@@ -317,6 +317,7 @@ test('tabs are an accessible tablist with short mobile labels and full sm+ label
   assert.equal(tabs[0].props['aria-selected'], true);
   assert.equal(tabs[1].props['aria-selected'], false);
   assert.equal(tabs[2].props['aria-selected'], false);
+  assert.equal(tabs[3].props['aria-selected'], false);
 
   // Mobile-first short labels (visible below sm)…
   const shortLabels = renderer.root
@@ -342,6 +343,7 @@ test('tab navigation switches panels (aria-selected) and close stays available o
     [0, /Nome e Cognome/],
     [1, /Esporta Backup/],
     [2, /Sincronizzazione account/],
+    [3, /Impostazioni notifiche non disponibili/],
   ];
   for (const [index, marker] of markers) {
     await click(tabButtons(renderer)[index]);
@@ -360,7 +362,7 @@ test('no clipped tabs: single-row grid, no horizontal scroll strip, 44px tab tar
   const renderer = await mountWithEngine(device.engine);
 
   const list = tablist(renderer);
-  assert.ok(hasClass(list, 'grid-cols-3'), 'the three tabs share one row on phones');
+  assert.ok(hasClass(list, 'grid-cols-4'), 'the four tabs share one row on phones');
   assert.ok(!hasClass(list, 'overflow-x-auto'), 'no horizontal scroll strip can clip a tab');
   assert.ok(hasClass(list, 'shrink-0'), 'the tab bar never shrinks away');
 

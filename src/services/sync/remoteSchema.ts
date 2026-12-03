@@ -2,6 +2,7 @@ import { isValidTime } from "../../utils/dates";
 import { isHttpsMeetingUrl } from "../../utils/meetingLinks";
 import { TEACHER_ROLE_KINDS } from "../../types";
 import { isValidStudentAssessment } from "../backup";
+import { isValidEventReminderOverride } from "../notifications/types";
 import type { RemoteStateDoc, StateDocName, SyncedStateDocName } from "./types";
 
 /**
@@ -127,8 +128,13 @@ export function isValidCalendarEventMeetingUrl(value: unknown): boolean {
  */
 export function sanitizeRemoteCalendarEvent<T>(payload: T): T {
   if (!isRecord(payload)) return payload;
-  if (isValidCalendarEventMeetingUrl(payload.meetingUrl)) return payload;
-  const { meetingUrl: _dropped, ...clean } = payload;
+  const invalidMeetingUrl = !isValidCalendarEventMeetingUrl(payload.meetingUrl);
+  const invalidReminderOverride = payload.reminderOverride !== undefined
+    && !isValidEventReminderOverride(payload.reminderOverride);
+  if (!invalidMeetingUrl && !invalidReminderOverride) return payload;
+  const clean = { ...payload };
+  if (invalidMeetingUrl) delete clean.meetingUrl;
+  if (invalidReminderOverride) delete clean.reminderOverride;
   return clean as T;
 }
 
