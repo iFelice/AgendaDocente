@@ -2,6 +2,7 @@ import { isValidDate, isValidTime, eventDateError } from '../utils/dates';
 import { isHttpsMeetingUrl } from '../utils/meetingLinks';
 import { TEACHER_ROLE_KINDS, type StudentAssessment, type StudentScheduledAssessment } from '../types';
 import { normalizeTeacherProfile } from '../utils/multiSchool';
+import { isValidEventReminderOverride } from './notifications/types';
 
 const VALID_CONTACT_ROLES = new Set(['tutore_legale','tutor','terapista','educatore','medico','altro']);
 const contactString = (v: unknown) => typeof v === 'string' && v.length <= 200;
@@ -132,7 +133,8 @@ export function validateBackup(data: unknown): asserts data is Record<string, an
     // valore diverso rende l'intero backup non valido (stessa sorte degli altri campi
     // malformati): meglio rifiutare il ripristino che importare un link non apribile.
     && optional(e.meetingUrl, isHttpsMeetingUrl)
-    && optional(e.completed,bool) && optional(e.syncedWithGoogle,bool) && optional(e.reminderMinutesBefore,number))) throw new Error('Eventi nel backup non validi.');
+    && optional(e.completed,bool) && optional(e.syncedWithGoogle,bool) && optional(e.reminderMinutesBefore,number)
+    && optional(e.reminderOverride,isValidEventReminderOverride))) throw new Error('Eventi nel backup non validi.');
   if (!list(data.circulars, c => text(c.title) && isValidDate(c.uploadDate) && ['pdf','image','text'].includes(c.fileType) && text(c.fileName)
     && number(c.extractedCount) && number(c.relevantCount) && optional(c.rawText,text) && optional(c.updatedAt,text) && optional(c.schoolId,required)
     && optional(c.extractedItems,v => Array.isArray(v) && v.every(item)))) throw new Error('Circolari nel backup non valide.');

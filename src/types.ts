@@ -211,6 +211,19 @@ export interface TimetableSlot {
   schoolId?: string;
 }
 
+export type EventReminderMode = "none" | "custom";
+
+/**
+ * Promemoria scelti per un singolo evento. Se il campo è assente si applicano
+ * le impostazioni predefinite del dispositivo; `none` disattiva gli avvisi;
+ * `custom` sostituisce separatamente gli avvisi dell'evento e della scadenza.
+ */
+export interface EventReminderOverride {
+  mode: EventReminderMode;
+  eventOffsetsMinutes?: number[];
+  deadlineOffsetsMinutes?: number[];
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -240,7 +253,10 @@ export interface CalendarEvent {
   sourceCircularId?: string;
   sourceItemId?: string;
   completed?: boolean;
+  /** Retaggio compatibile: usato solo se manca `reminderOverride`. */
   reminderMinutesBefore?: number;
+  /** Assente = predefiniti; `none` = disattivato; `custom` = scelta specifica. */
+  reminderOverride?: EventReminderOverride;
   googleEventId?: string;
   /** G1.2: remote identity is googleCalendarId + googleEventId. Absent on legacy primary imports. */
   googleCalendarId?: string;

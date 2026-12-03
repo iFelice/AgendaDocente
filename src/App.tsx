@@ -95,6 +95,7 @@ import {
 import { normalizeTeacherProfile } from "./utils/multiSchool";
 import { accountSync } from "./services/sync/accountSync";
 import type { SyncStatus } from "./services/sync/types";
+import { useNotifications } from "./hooks/useNotifications";
 import { usePWAUpdates } from "./hooks/usePWAUpdates";
 import type { MissingTimeSlotCoverage, TimeSlotConfigOpenRequest } from "./utils/timeSlotCoverage";
 import { getEffectivePeriodSlots } from "./utils/timeSlots";
@@ -213,7 +214,7 @@ export default function App({ initialData }: { initialData: LocalData }) {
     cachedGoogleCalendarsToEntries(initialData.profile.googleCalendarListCache).length > 0 ? "cache" : null);
   const googleCalendarsLoading = useRef(false);
   const previousOnline = useRef<boolean | null>(null);
-  const [profileInitialTab, setProfileInitialTab] = useState<"profilo" | "backup" | "google">("profilo");
+  const [profileInitialTab, setProfileInitialTab] = useState<"profilo" | "backup" | "google" | "notifiche">("profilo");
 
   // Feedback Notification Banner
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -337,6 +338,7 @@ export default function App({ initialData }: { initialData: LocalData }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(accountSync.getStatus());
   useEffect(() => accountSync.subscribe(setSyncStatus), []);
   const isOnline = useOnlineStatus();
+  const notifications = useNotifications(events, googleUser?.uid ?? null, isOnline);
   useEffect(() => {
     if (googleUser) accountSync.startSession(googleUser.uid);
     else accountSync.stopSession();
@@ -610,6 +612,8 @@ export default function App({ initialData }: { initialData: LocalData }) {
 
   const handleGoogleLogout = async () => {
     try {
+      // A logout on a shared device also removes this account's push endpoint.
+      if (notifications.preferences.pushEnabled) await notifications.disablePush();
       await signOutFromGoogle();
       setGoogleUser(null);
       setGoogleAccessToken(null);
@@ -1537,6 +1541,7 @@ export default function App({ initialData }: { initialData: LocalData }) {
         onUpdateGoogleCalendarSelection={handleUpdateGoogleCalendarSelection}
         onSyncAllToGoogle={handleSyncAllToGoogle}
         accountSyncStatus={syncStatus}
+        notificationController={notifications}
         onSyncNow={() => void accountSync.syncNow()}
         onSyncToggle={(enabled) => void accountSync.setEnabled(enabled)}
         onSyncResolve={(choice) => void accountSync.resolveConflict(choice)}

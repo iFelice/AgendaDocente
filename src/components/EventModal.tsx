@@ -8,7 +8,8 @@ import { mergeRolesFor, showsGoogleCalendarLabel } from "../utils/googleCalendar
 import { buildCategoryOptions } from "../utils/eventCategoryMenu";
 import React, { useState, useEffect } from "react";
 import { Clock, MapPin, X, Calendar, BookOpen, AlertCircle, Trash2, ChevronRight } from "lucide-react";
-import { CalendarEvent, EventCategory, TeacherProfile } from "../types";
+import { CalendarEvent, EventCategory, EventReminderOverride, TeacherProfile } from "../types";
+import { COMMON_REMINDER_OFFSETS, MAX_REMINDER_OFFSETS, MAX_REMINDER_OFFSET_MINUTES } from "../services/notifications/types";
 
 interface EventModalProps {
   isOpen: boolean;
@@ -77,6 +78,78 @@ export function getEventModalTimeFields(source?: Partial<CalendarEvent> | null) 
     : { startTime: "15:00", endTime: "16:30", location: "Sede Centrale" };
 }
 
+const ReminderOffsetPicker: React.FC<{
+  label: string;
+  prefix: string;
+  values: number[];
+  onChange: (values: number[]) => void;
+}> = ({ label, prefix, values, onChange }) => {
+  const [customMinutes, setCustomMinutes] = useState("");
+  const addCustom = () => {
+    const minutes = Number(customMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_REMINDER_OFFSET_MINUTES || values.includes(minutes) || values.length >= MAX_REMINDER_OFFSETS) return;
+    onChange([...values, minutes].sort((a, b) => a - b));
+    setCustomMinutes("");
+  };
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="font-semibold text-stone-700">{label}</legend>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+        {COMMON_REMINDER_OFFSETS.map(option => (
+          <div key={option.minutes} className="flex min-h-[36px] items-center gap-2 text-[11px] text-stone-700">
+            <input
+              id={`${prefix}-${option.minutes}`}
+              type="checkbox"
+              checked={values.includes(option.minutes)}
+              disabled={!values.includes(option.minutes) && values.length >= MAX_REMINDER_OFFSETS}
+              onChange={event => {
+                const next = new Set<number>(values);
+                if (event.target.checked) next.add(option.minutes); else next.delete(option.minutes);
+                onChange([...next].sort((a, b) => a - b));
+              }}
+              className="h-4 w-4 rounded text-emerald-700 focus:ring-emerald-500"
+            />
+            <label htmlFor={`${prefix}-${option.minutes}`}>{option.label}</label>
+          </div>
+        ))}
+      </div>
+      {values.filter(value => !COMMON_REMINDER_OFFSETS.some(option => option.minutes === value)).map(value => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => onChange(values.filter(item => item !== value))}
+          className="mr-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-900"
+          aria-label={`Rimuovi promemoria personalizzato di ${value} minuti`}
+        >
+          {value} min prima ×
+        </button>
+      ))}
+      <div className="flex items-end gap-2 pt-1">
+        <label className="flex-1">
+          <span className="mb-1 block text-[10px] text-stone-500">Intervallo personalizzato (minuti)</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_REMINDER_OFFSET_MINUTES}
+            value={customMinutes}
+            onChange={event => setCustomMinutes(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addCustom(); } }}
+            className="min-h-[40px] w-full rounded-lg border border-stone-300 bg-white px-2.5 text-xs"
+            placeholder="es. 120"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={addCustom}
+          disabled={values.length >= MAX_REMINDER_OFFSETS || !Number.isInteger(Number(customMinutes)) || Number(customMinutes) < 1 || Number(customMinutes) > MAX_REMINDER_OFFSET_MINUTES || values.includes(Number(customMinutes))}
+          className="min-h-[40px] rounded-lg border border-stone-300 bg-white px-3 text-[11px] font-semibold text-stone-700 disabled:opacity-40"
+        >Aggiungi</button>
+      </div>
+    </fieldset>
+  );
+};
+
 export const EventModal: React.FC<EventModalProps> = ({
   isOpen,
   onClose,
@@ -115,6 +188,9 @@ export const EventModal: React.FC<EventModalProps> = ({
   // ("Aula Magna", "Google Meet") mentre qui vive solo un URL https.
   const [meetingUrl, setMeetingUrl] = useState(eventToEdit?.meetingUrl ?? initialEventData?.meetingUrl ?? "");
   const [notes, setNotes] = useState("");
+  const [reminderMode, setReminderMode] = useState<"default" | EventReminderOverride["mode"]>("default");
+  const [eventReminderOffsets, setEventReminderOffsets] = useState<number[]>([30]);
+  const [deadlineReminderOffsets, setDeadlineReminderOffsets] = useState<number[]>([1_440]);
   const [selectedGoogleCalendarId, setSelectedGoogleCalendarId] = useState("");
   const [isSendingToGoogle, setIsSendingToGoogle] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
@@ -129,6 +205,31 @@ export const EventModal: React.FC<EventModalProps> = ({
   const editingLegacyDipartimento =
     eventToEdit?.category === "dipartimento" ||
     initialEventData?.category === "dipartimento";
+
+  const setReminderDraft = (source?: Partial<CalendarEvent> | null) => {
+    const override = source?.reminderOverride;
+    if (override?.mode === "none") {
+      setReminderMode("none");
+      setEventReminderOffsets([]);
+      setDeadlineReminderOffsets([]);
+      return;
+    }
+    if (override?.mode === "custom") {
+      setReminderMode("custom");
+      setEventReminderOffsets(Array.isArray(override.eventOffsetsMinutes) ? override.eventOffsetsMinutes.filter(Number.isInteger).slice(0, MAX_REMINDER_OFFSETS) : []);
+      setDeadlineReminderOffsets(Array.isArray(override.deadlineOffsetsMinutes) ? override.deadlineOffsetsMinutes.filter(Number.isInteger).slice(0, MAX_REMINDER_OFFSETS) : []);
+      return;
+    }
+    if (Number.isInteger(source?.reminderMinutesBefore) && source!.reminderMinutesBefore! >= 0 && source!.reminderMinutesBefore! <= MAX_REMINDER_OFFSET_MINUTES) {
+      setReminderMode("custom");
+      setEventReminderOffsets([source!.reminderMinutesBefore!]);
+      setDeadlineReminderOffsets([1_440]);
+      return;
+    }
+    setReminderMode("default");
+    setEventReminderOffsets([30]);
+    setDeadlineReminderOffsets([1_440]);
+  };
 
   useEffect(() => {
     const timeFields = getEventModalTimeFields(eventToEdit ?? initialEventData);
@@ -154,6 +255,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setClassName(eventToEdit.className || "");
       setSubject(eventToEdit.subject || "");
       setNotes(eventToEdit.notes || "");
+      setReminderDraft(eventToEdit);
       setLinkedEvent(eventToEdit);
     } else if (initialEventData) {
       setTitle(initialEventData.title || "");
@@ -172,6 +274,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setClassName(initialEventData.className || profile.classes[0] || "1A");
       setSubject(initialEventData.subject || profile.primarySubjects[0] || "");
       setNotes(initialEventData.notes || "");
+      setReminderDraft(initialEventData);
       setLinkedEvent(null);
     } else {
       const defaultDate = initialDate || localDateISO();
@@ -184,6 +287,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       setClassName(profile.classes[0] || "1A");
       setSubject(profile.primarySubjects[0] || "");
       setNotes("");
+      setReminderDraft(undefined);
       setLinkedEvent(null);
     }
   }, [eventToEdit, initialDate, initialEventData, isOpen]);
@@ -248,6 +352,16 @@ export const EventModal: React.FC<EventModalProps> = ({
       notes: notes.trim() || undefined,
       sourceType: eventToEdit?.sourceType || "manuale",
       completed: eventToEdit?.completed || false,
+      reminderMinutesBefore: undefined,
+      reminderOverride: reminderMode === "default"
+        ? undefined
+        : reminderMode === "none"
+          ? { mode: "none" }
+          : {
+              mode: "custom",
+              eventOffsetsMinutes: eventReminderOffsets,
+              deadlineOffsetsMinutes: deadlineReminderOffsets,
+            },
       syncedWithGoogle: isGoogleSourcedEvent ? false : (linkedEvent?.syncedWithGoogle ?? eventToEdit?.syncedWithGoogle ?? false),
     };
   };
@@ -453,6 +567,42 @@ export const EventModal: React.FC<EventModalProps> = ({
                   onChange={(e) => setDeadlineDate(e.target.value)}
                   className="w-full sm:w-auto p-2 border border-stone-300 rounded-lg text-xs bg-white focus:ring-1 focus:ring-emerald-600 focus:border-emerald-600"
                 />
+              </div>
+            )}
+          </div>
+
+          {/* Reminder settings are separate from the event's own date/time fields. */}
+          <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-3 space-y-3" data-event-reminders>
+            <div>
+              <label htmlFor="event-reminder-mode" className="block font-semibold text-stone-800 mb-1">Promemoria per questo impegno</label>
+              <select
+                id="event-reminder-mode"
+                value={reminderMode}
+                onChange={event => setReminderMode(event.target.value as "default" | EventReminderOverride["mode"])}
+                className="w-full min-h-[42px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs"
+              >
+                <option value="default">Usa le impostazioni predefinite</option>
+                <option value="none">Non inviare promemoria</option>
+                <option value="custom">Personalizza per questo impegno</option>
+              </select>
+              <p className="mt-1 text-[10px] leading-relaxed text-stone-600">Gli avvisi non modificano la data o l'ora dell'impegno. Per date senza orario si usa l'ora di riferimento configurata in Notifiche.</p>
+            </div>
+            {reminderMode === "custom" && (
+              <div className="space-y-3 border-t border-violet-200 pt-3">
+                <ReminderOffsetPicker
+                  label={isAllDay || !startTime ? "Impegno (rispetto all'ora di riferimento)" : "Impegno (rispetto all'ora di inizio)"}
+                  prefix="event-reminder-event"
+                  values={eventReminderOffsets}
+                  onChange={setEventReminderOffsets}
+                />
+                {(category === "scadenza" || hasDeadline) && (
+                  <ReminderOffsetPicker
+                    label="Data limite/scadenza"
+                    prefix="event-reminder-deadline"
+                    values={deadlineReminderOffsets}
+                    onChange={setDeadlineReminderOffsets}
+                  />
+                )}
               </div>
             )}
           </div>

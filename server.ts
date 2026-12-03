@@ -65,6 +65,7 @@ import http from "http";
 import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createServer as createViteServer } from "vite";
+import { notificationDeliveryHealth, startNotificationDeliveryWorker } from "./server/notificationDelivery";
 
 export const app = express();
 export function serverPort(env = process.env): number {
@@ -545,10 +546,14 @@ export function parseGeminiJson(text: string, label: string, log: (line: string)
 }
 
 // API Health
-app.get("/api/health", (req, res) => {
-  res.json({
-    status: "ok",
-  });
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+// Only report a boolean: never expose credentials, VAPID keys or account data.
+app.get("/api/notifications/status", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(notificationDeliveryHealth());
 });
 
 /** Deadline storico dell'endpoint circolari: identico al budget del runner. */
@@ -2132,6 +2137,7 @@ app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint non trova
 // Production & Vite Development integration
 async function startServer() {
   const PORT = serverPort();
+  startNotificationDeliveryWorker();
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== "production") {

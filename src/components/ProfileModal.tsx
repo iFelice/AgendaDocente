@@ -35,6 +35,8 @@ import type { SyncStatus } from "../services/sync/types";
 import type { GoogleCalendarImportResult } from "../services/googleCalendarImportService";
 import { CloudSync } from "./CloudSyncCard";
 import { EncryptionCard } from "./EncryptionCard";
+import { NotificationSettingsPanel } from "./NotificationSettingsPanel";
+import type { NotificationController } from "../hooks/useNotifications";
 import { useManualSync } from "../hooks/useManualSync";
 import { hasActiveSecondarySchool, normalizeTeacherProfile } from "../utils/multiSchool";
 import { DEFAULT_SCHOOL_DAYS, SchoolDayPeriodsEditor } from "./SchoolDayPeriodsEditor";
@@ -101,6 +103,7 @@ interface ProfileModalProps {
   onUpdateGoogleCalendarSelection?: (calendarIds: string[]) => Promise<void>;
   onSyncAllToGoogle?: () => Promise<{ syncedCount: number; errorCount: number }>;
   accountSyncStatus?: SyncStatus;
+  notificationController?: NotificationController;
   onSyncNow?: () => void;
   onSyncToggle?: (enabled: boolean) => void;
   onSyncResolve?: (choice: "local" | "remote") => void;
@@ -112,7 +115,7 @@ interface ProfileModalProps {
    * una copia coerente in `SchoolProfile.timeSlotConfig`.
    */
   timeSlotConfig?: TimeSlotConfig;
-  initialTab?: "profilo" | "backup" | "google";
+  initialTab?: "profilo" | "backup" | "google" | "notifiche";
 }
 
 /**
@@ -191,6 +194,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   selectedGoogleCalendarIds = ["primary"],
   onUpdateGoogleCalendarSelection,
   accountSyncStatus,
+  notificationController,
   onSyncNow,
   onSyncToggle,
   onSyncResolve,
@@ -200,7 +204,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 }) => {
   const save = usePersistenceAction();
   const editBaseline = useRef(profile);
-  const [activeTab, setActiveTab] = useState<"profilo" | "backup" | "google">(initialTab);
+  const [activeTab, setActiveTab] = useState<"profilo" | "backup" | "google" | "notifiche">(initialTab);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isImportingGoogle, setIsImportingGoogle] = useState(false);
@@ -686,10 +690,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
         </div>
 
-        {/* Tabs: fixed block above the scrolled content. On phones the three tabs
+        {/* Tabs: fixed block above the scrolled content. On phones the four tabs
             share one row with short labels (no scroll strip, nothing clipped);
             sm+ keeps the fuller desktop labels. */}
-        <div role="tablist" aria-label="Sezioni profilo" className="shrink-0 relative z-10 grid grid-cols-3 sm:flex border-b border-stone-200 bg-stone-50/60 sm:px-5">
+        <div role="tablist" aria-label="Sezioni profilo" className="shrink-0 relative z-10 grid grid-cols-4 sm:flex border-b border-stone-200 bg-stone-50/60 sm:px-5">
           <button
             type="button"
             role="tab"
@@ -742,6 +746,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               {googleUser && (
                 <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-100 shrink-0" title="Account Google collegato" />
               )}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "notifiche"}
+            onClick={() => setActiveTab("notifiche")}
+            className={`min-h-[44px] py-2.5 px-1.5 sm:px-4 text-xs font-semibold border-b-2 transition-colors min-w-0 ${
+              activeTab === "notifiche"
+                ? "border-emerald-700 text-emerald-800"
+                : "border-transparent text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            <span className="flex items-center justify-center gap-1 min-w-0">
+              <span className="truncate">Notifiche</span>
+              {notificationController?.preferences.pushEnabled && <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" title="Notifiche attive" />}
             </span>
           </button>
         </div>
@@ -1193,6 +1213,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
             </form>
           )}
+
+          {activeTab === "notifiche" && (notificationController ? (
+            <NotificationSettingsPanel controller={notificationController} signedIn={!!googleUser} onLogin={onGoogleLogin} />
+          ) : (
+            <p role="status" className="rounded-xl border border-stone-200 bg-white p-4 text-xs text-stone-600">Impostazioni notifiche non disponibili.</p>
+          ))}
 
           {activeTab === "backup" && (
             <div className="space-y-5">

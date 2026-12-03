@@ -1,10 +1,10 @@
 # Prima beta su Render — guida per Felice
 
-Questa preparazione parte da main `a00fbd3841912469a244423215527869e6b5ffc1`, sul branch `deploy/beta-render`. Non crea servizi, PR o merge. Per distribuire dal futuro **main**, queste modifiche dovranno prima essere revisionate e integrate con un'operazione separata.
+Questa guida descrive il deployment previsto, ma non crea o certifica una pubblicazione. Il deploy Firebase richiede un progetto, credenziali autorizzate e Firebase CLI configurata; regole e indice qui definiti vanno distribuiti separatamente. Prima seleziona il branch di rilascio che contiene queste modifiche e poi segui la checklist.
 
 ## Configurazione scelta
 
-Un **Render Web Service**, runtime **Node**, serve React/Vite/PWA e Express dalla stessa origine. Nessun database o disco persistente Render: eventi, profilo, studenti, note e circolari rimangono nell'IndexedDB del browser. Cambiare dominio/browser non trasferisce i dati: esporta il backup sul vecchio indirizzo e importalo sul nuovo.
+Un **Render Web Service**, runtime **Node**, serve React/Vite/PWA e Express dalla stessa origine. Nessun disco persistente Render: agenda e dati personali restano nell'IndexedDB del browser. Firestore, se configurato, ospita la sync account esistente e — separatamente — il minimo necessario per la consegna push (sottoscrizione dispositivo, date e pianificazioni, senza titoli o note). Cambiare dominio/browser non trasferisce i dati locali: esporta il backup sul vecchio indirizzo e importalo sul nuovo.
 
 Configurazione manuale, senza render.yaml: il nome definitivo, il piano e l'eventuale controllo di accesso al sito sono da scegliere. Un Web Service con URL raggiungibile resta pubblico per l'agenda locale. Gli endpoint di analisi (`/api/analyze-circular`, `/api/analyze-timetable`, `/api/analyze-student-document`) accettano solo un ID token Firebase di un'email verificata presente in `ANALYSIS_ALLOWED_EMAILS`. Il resto dell'app funziona senza accesso.
 
@@ -18,9 +18,9 @@ Configurazione manuale, senza render.yaml: il nome definitivo, il piano e l'even
 6. Build command: `npm ci && npm run build`.
 7. Start command: `npm start`.
 8. Health check path: `/api/health`.
-9. Nelle variabili ambiente inserisci `NODE_ENV=production`, `NODE_VERSION=24.12.0`, `NPM_CONFIG_INCLUDE=dev`. Quest'ultima mantiene disponibili TypeScript/esbuild/plugin PWA durante `npm ci`, anche con NODE_ENV production. La versione Node è quella usata nelle verifiche locali.
+9. Nelle variabili ambiente inserisci `NODE_ENV=production`, `NODE_VERSION=24.12.0`, `NPM_CONFIG_INCLUDE=dev`. Quest'ultima mantiene disponibili TypeScript/esbuild/plugin PWA durante `npm ci`, anche con NODE_ENV production. Il runtime Render indicato è Node 24.12.0; in questo checkout lint, test e build sono stati verificati con Node 22.22.3, quindi la compatibilità del runtime target va confermata durante il primo deploy.
 10. **PORT:** usa il valore fornito da Render; il server ascolta `0.0.0.0` sulla porta assegnata. Non occorre impostarlo manualmente. In produzione assenza/valore non valido ferma l'avvio con un messaggio esplicito; in sviluppo il fallback resta 3000.
-11. Per il primo deploy puoi lasciare Gemini e Firebase completamente non configurati. L'agenda e il parser testuale restano utilizzabili.
+11. Per un primo deploy senza funzionalità cloud puoi lasciare AI, Firebase e push non configurati: agenda e parser testuale restano utilizzabili. La consegna push richiede invece i passaggi dedicati nella sezione **Notifiche push** qui sotto.
 12. Se vuoi Gemini, aggiungi `GEMINI_API_KEY` come variabile segreta del servizio. Non incollarla nel repository, nei log o in variabili `VITE_*`.
 13. Scegli il piano, controlla eventuali costi e avvia **Create Web Service / Deploy**. Questa guida non ha creato o acquistato alcun servizio.
 14. Attendi il completamento build e lo stato Live. Apri `https://<dominio-del-servizio>/api/health`: deve rispondere HTTP 200 con **solo** `{"status":"ok"}`. Non verifica Gemini/Google e non ne rivela la configurazione.
@@ -42,8 +42,13 @@ Configurazione manuale, senza render.yaml: il nome definitivo, il piano e l'even
 | `VITE_FIREBASE_AUTH_DOMAIN` | Client, build Vite | No | Dominio Auth Firebase, normalmente `<project-id>.firebaseapp.com`. |
 | `VITE_FIREBASE_PROJECT_ID` | Client, build Vite | No | ID del progetto Firebase scelto. |
 | `VITE_FIREBASE_APP_ID` | Client, build Vite | No | App ID della web app Firebase. |
-| `FIREBASE_PROJECT_ID` | Express, runtime | No | ID progetto per verificare `aud`/`iss` degli ID token. Preferita rispetto a `VITE_FIREBASE_PROJECT_ID`; se assente si usa quella. Entrambe vuote → 503 «Analisi non configurata». |
+| `VITE_WEB_PUSH_VAPID_PUBLIC_KEY` | Client, build Vite | No (chiave pubblica) | Chiave pubblica VAPID; deve corrispondere a quella server. Una nuova build è necessaria dopo averla cambiata. |
+| `FIREBASE_PROJECT_ID` | Express, runtime | No | ID progetto per verificare `aud`/`iss` degli ID token e inizializzare Firestore Admin. Preferita rispetto a `VITE_FIREBASE_PROJECT_ID`; se assente si usa quella. |
 | `ANALYSIS_ALLOWED_EMAILS` | Express, runtime | No (elenco email, non un segreto di API) | Email autorizzate all'analisi, separate da virgole, confronto senza maiuscole, solo se `email_verified`. Vuota o assente → 503, l'accesso non si apre a tutti. |
+| `WEB_PUSH_VAPID_PUBLIC_KEY` | Express, runtime | No | Stessa chiave pubblica VAPID inserita in `VITE_WEB_PUSH_VAPID_PUBLIC_KEY`. |
+| `WEB_PUSH_VAPID_PRIVATE_KEY` | Express, runtime | **Sì** | Chiave privata VAPID: solo nel secret store del server, mai in variabili `VITE_*`. |
+| `WEB_PUSH_VAPID_SUBJECT` | Express, runtime | No | Contatto `mailto:` o URL HTTPS del mittente, richiesto dal protocollo VAPID. |
+| `FIREBASE_ADMIN_SERVICE_ACCOUNT` | Express, runtime | **Sì** | JSON completo del service account Firebase, conservato come secret; in alternativa credenziali separate o Application Default Credentials. |
 
 Le quattro variabili Firebase vanno configurate insieme: se incomplete Google è disabilitato e il pulsante restituisce un messaggio controllato; l'app locale parte comunque. Ogni modifica `VITE_*` richiede **una nuova build**, non basta riavviare il processo. Non esiste un client secret nel frontend.
 
@@ -67,7 +72,23 @@ Il metodo effettivo è **Firebase Auth `GoogleAuthProvider` + `signInWithPopup`*
 6. Nella consent screen configura nome applicazione, contatto di supporto, audience e account tester. Richiediamo email, profilo e `https://www.googleapis.com/auth/calendar.events.owned` (scritture sul calendario primario di proprietà). Eventuali restrizioni Workspace e requisiti di verifica dipendono dal progetto/account: vanno verificati prima di estendere la beta.
 7. Esegui una nuova build dopo le variabili client; prova popup, consenso Calendar, evento opt-in, sync, disattivazione e logout con un account tester. I token Calendar restano in memoria e una nuova autorizzazione può essere necessaria dopo reload/scadenza.
 
-Non sono richiesti Firebase Admin, service account JSON, Firestore o database Firebase. Le chiavi web Firebase sono pubbliche ma vanno limitate/configurate secondo le indicazioni Firebase. Il controllo degli endpoint di analisi non usa quelle chiavi: usa l'ID token dell'utente e l'elenco `ANALYSIS_ALLOWED_EMAILS`.
+Per la sola agenda locale e per l'analisi documenti non sono richiesti Firestore o Firebase Admin. Le **notifiche push in background** usano invece Firestore come pianificazione persistente e un service account server con accesso limitato a Firestore; non serve un servizio Firebase Functions separato. Le chiavi web Firebase sono pubbliche ma vanno limitate/configurate secondo le indicazioni Firebase. Il controllo degli endpoint di analisi non usa quelle chiavi: usa l'ID token dell'utente e l'elenco `ANALYSIS_ALLOWED_EMAILS`.
+
+## Notifiche push (app chiusa)
+
+Il browser mostra e conserva la sottoscrizione push per ciascun dispositivo; l'app invia a Firestore, con l'account Firebase autenticato, soltanto date, completamento, fuso orario e istanti pianificati. Titoli, classi, note, contenuti circolari e dati degli alunni non vengono caricati nel mirror notifiche. Un worker persistente nel processo Express cerca i job in Firestore ogni 20 secondi, li rivendica con transazione e invia Web Push con testo generico; retry e pianificazioni restano in Firestore anche dopo un riavvio del server. I job più vecchi di 24 ore vengono scartati, non inviati in ritardo.
+
+Per attivare la funzione nel progetto Firebase scelto:
+
+1. Abilita Auth Google e Cloud Firestore nello stesso progetto configurato in `VITE_FIREBASE_*`. Crea una credenziale server dedicata (service account) con il minimo ruolo IAM necessario a leggere/scrivere Firestore, ad esempio **Cloud Datastore User** (`roles/datastore.user`). Inserisci il JSON come secret `FIREBASE_ADMIN_SERVICE_ACCOUNT` in Render; non salvarlo nel repo o nel browser. In alternativa usa un secret file via `GOOGLE_APPLICATION_CREDENTIALS` o ADC del runtime.
+2. Genera una sola coppia di chiavi VAPID (`npx web-push generate-vapid-keys`) e conservala stabilmente: imposta la chiave pubblica sia in `VITE_WEB_PUSH_VAPID_PUBLIC_KEY` (build) sia in `WEB_PUSH_VAPID_PUBLIC_KEY` (server), la privata in `WEB_PUSH_VAPID_PRIVATE_KEY` (secret server-only), e `WEB_PUSH_VAPID_SUBJECT` a un contatto reale `mailto:` o URL HTTPS. Una coppia nuova invalida le sottoscrizioni precedenti: non rigenerarla a ogni deploy.
+3. Imposta `FIREBASE_PROJECT_ID` allo stesso project id della web app. Dopo aver configurato le variabili client, esegui una nuova build.
+4. Distribuisci regole e indice: `firebase deploy --only firestore:rules,firestore:indexes --project <project-id>`. Il file `firestore.rules` limita sottoscrizioni, eventi minimali e job all'uid proprietario; il solo indice aggiuntivo serve al job runner.
+5. Verifica `GET /api/notifications/status`: deve restituire `{"configured":true}`. Apri la PWA su un browser/device che supporta Web Push, accedi con Firebase Google, installa su Home se richiesto (in particolare iOS), quindi attiva Notifiche dal Profilo e invia una prova.
+
+L'impostazione è per dispositivo/browser; l'eventuale sync generale dell'account rimane facoltativa. Quando l'app è aperta, aggiunte, modifiche, completamenti ed eliminazioni riconciliano le pianificazioni online; offline le variazioni restano locali e vengono caricate alla riconnessione. Se Google Calendar invia già un avviso, può arrivare un doppione: Agenda Docente non modifica eventi né promemoria o impostazioni in Google. Gli eventi importati sono inclusi. Per le date senza orario e le scadenze, l'ora di riferimento iniziale è 09:00; il badge è separato dalle push e conta gli eventi incompleti già iniziati o con scadenza arrivata, una volta per evento. Le normali lezioni ricorrenti della griglia oraria (`sourceType: "orario"`) sono escluse; gli impegni puntuali inseriti in agenda o importati da circolari restano inclusi, anche se classificati come lezione.
+
+Per i test, i testi push sono generici: “Hai un impegno in agenda da verificare” o “Hai una scadenza da verificare”. Il server usa tag opachi e non inserisce titolo o dettagli personali nella notifica.
 
 ## PWA su Android e offline
 
